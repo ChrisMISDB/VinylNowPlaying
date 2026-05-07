@@ -8,8 +8,9 @@ A local-first Now Playing dashboard for a vinyl/listening setup. It listens to a
 
 - Shazam-style track recognition with `shazamio`
 - Album art and track metadata from the recognition result
+- Manual album override with MusicBrainz track lookup and Cover Art Archive artwork
 - Lyrics lookup from LRCLIB, including synced lyrics when available
-- Phone-friendly control page for lyric offset, manual track override, and plain lyric scrolling
+- Phone-friendly control page for lyric offset, manual track override, display mode, and plain lyric scrolling
 - Live VU meters and waveform from the capture input
 - Automatic idle behavior: only scans when music is detected and clears Now Playing after silence
 - Raspberry Pi systemd services and Chromium kiosk setup
@@ -31,6 +32,7 @@ captures/  Temporary audio samples, ignored by git
 
 - Python 3.9+
 - `shazamio` from `requirements.txt`
+- Optional: `numpy` from `requirements-spectrum.txt` for Spectrum mode only
 
 ### Raspberry Pi
 
@@ -140,6 +142,17 @@ To enable Spectrum mode on Linux/Raspberry Pi hardware, install the optional dep
 
 Then switch **Meter Mode** to **Spectrum** on the control page. This is better suited to faster hardware than a Raspberry Pi 3.
 
+## External Metadata Sources
+
+The dashboard uses several public web services:
+
+- `shazamio` for audio recognition
+- LRCLIB for synced/plain lyrics
+- MusicBrainz for manual album track lookup
+- Cover Art Archive for manual album artwork
+
+These services do not require API keys for the current dashboard flow. If a service is slow or unavailable, the dashboard should keep running and show the best metadata it already has.
+
 ## Controls
 
 The TV dashboard is intended to be passive. Use the control page from a phone or another browser:
@@ -158,9 +171,21 @@ The control page can:
 - scroll plain lyrics
 - manually override artist/album/track when recognition is wrong or unavailable, including MusicBrainz album lookup for track lists and cover art
 
+## Manual Override Behavior
+
+Manual override is meant for records that recognition gets wrong or cannot find. Enter an artist and album on the control page, choose **Lookup Album**, then select the track that is currently playing. The TV updates to the selected track immediately, and LRCLIB lyrics load in the background when available.
+
+While manual override is active:
+
+- automatic recognition scans pause
+- the VU/waveform display keeps running
+- changing the selected track updates the TV immediately
+- synced lyrics can still auto-advance to the next queued track
+- **Clear Override** empties the manual form and blanks the TV Now Playing state
+
 ## Recognition and Lyrics
 
-The main recognition path uses `shazamio` and does not require an API key. LRCLIB lyric lookup also does not require an API key.
+The main recognition path uses `shazamio` and does not require an API key. LRCLIB, MusicBrainz, and Cover Art Archive lookups also do not require API keys.
 
 This project is intended for personal/local experimentation and is not affiliated with, endorsed by, or supported by Shazam or Apple. The `shazamio` recognition path is unofficial; if you need a supported commercial or production integration, use Apple's ShazamKit instead and review Apple's terms for your use case.
 

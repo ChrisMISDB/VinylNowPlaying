@@ -24,6 +24,12 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
+Spectrum mode is optional. Install its extra dependency only if you plan to enable it from the control page:
+
+```sh
+.venv/bin/python -m pip install -r requirements-spectrum.txt
+```
+
 ## 3. Find the USB input
 
 Plug in the USB audio device and run:
@@ -154,6 +160,8 @@ If music detection is too sensitive or not sensitive enough:
 ```
 
 Less negative means stricter, more negative means more sensitive.
+
+Scan timing can also be changed from the control page without editing the service file.
 
 By default, the current artwork/match/lyrics clear after 120 seconds of silence:
 
