@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#14100d">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Vinyl Settings">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Vinyl Settings</title>
+    <link rel="manifest" href="/manifest.json">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/icon.svg">
+    <link rel="stylesheet" href="/app.css?v=0.6.7">
+  </head>
+  <body class="control-page">
+    <main class="control-shell">
+      <header>
+        <p>Vinyl Dashboard</p>
+        <h1>Settings <span id="settingsVersion" class="version-pill">v-</span></h1>
+      </header>
+
+      <section class="control-card">
+        <div>
+          <span>Navigation</span>
+          <p class="control-copy">Use Control while listening; keep setup and tuning here.</p>
+        </div>
+        <div class="control-buttons narrow-actions">
+          <a class="secondary" href="/control">Control</a>
+          <a class="secondary" href="/">Open TV View</a>
+        </div>
+      </section>
+
+      <section class="control-card scan-settings">
+        <div>
+          <span>Recognition Timing</span>
+          <p class="control-copy">Tune how often the app checks and how long each recognition sample records.</p>
+          <div class="setting-fields">
+            <label>
+              <span>Interval</span>
+              <input id="scanInterval" type="number" min="10" max="300" step="5" inputmode="numeric">
+            </label>
+            <label>
+              <span>Primary Sample</span>
+              <input id="primarySample" type="number" min="5" max="30" step="1" inputmode="numeric">
+            </label>
+            <label>
+              <span>Fallback Sample</span>
+              <input id="fallbackSample" type="number" min="5" max="60" step="1" inputmode="numeric">
+            </label>
+            <label>
+              <span>Silence Gap</span>
+              <input id="silenceHold" type="number" min="1" max="30" step="0.5" inputmode="decimal">
+            </label>
+          </div>
+        </div>
+        <button id="saveScanSettings" type="button">Save Timing</button>
+      </section>
+
+      <section class="control-card">
+        <div>
+          <span>Visualizer</span>
+          <p class="control-copy">Choose the single visualizer shown under the album art and match information.</p>
+        </div>
+        <div class="segmented-control visualizer-control" role="group" aria-label="Visualizer mode">
+          <button data-meter-mode="vu" type="button">VU</button>
+          <button data-meter-mode="bluevu" type="button">Blue VU</button>
+          <button data-meter-mode="spectrum" type="button">Spectrum</button>
+          <button data-meter-mode="bars" type="button">Bars</button>
+          <button data-meter-mode="oscilloscope" type="button">Scope</button>
+        </div>
+      </section>
+
+      <p id="settingsStatus" class="control-message" aria-live="polite"></p>
+    </main>
+    <script src="/settings.js?v=0.6.7"></script>
+  </body>
+</html>

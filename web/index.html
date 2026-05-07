@@ -12,7 +12,7 @@
     <link rel="manifest" href="/manifest.json">
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icon.svg">
-    <link rel="stylesheet" href="/app.css?v=0.6.0">
+    <link rel="stylesheet" href="/app.css?v=0.6.7">
   </head>
   <body>
     <main class="shell">
@@ -35,48 +35,53 @@
             </div>
           </div>
 
-          <section class="vu-panel" aria-label="Audio levels">
-            <div class="waveform-wrap">
-              <canvas id="waveform" class="waveform" aria-label="Live waveform"></canvas>
+          <section class="visualizer-panel" data-mode="vu" aria-label="Audio visualization">
+            <div class="visualizer-mode bars-wrap hidden" data-visualizer="bars">
+              <canvas id="waveform" class="visualizer-canvas" aria-label="Live bar visualizer"></canvas>
             </div>
-            <div class="spectrum-wrap hidden" id="spectrumWrap">
-              <canvas id="spectrum" class="spectrum" aria-label="Live spectrum analyzer"></canvas>
+            <div class="visualizer-mode oscilloscope-wrap hidden" data-visualizer="oscilloscope">
+              <canvas id="oscilloscope" class="visualizer-canvas" aria-label="Live oscilloscope visualizer"></canvas>
             </div>
-            <div class="vu-meter">
-              <div class="vu-face">
-                <div class="vu-scale">
-                  <span>-40</span>
-                  <span>-20</span>
-                  <span>-10</span>
-                  <span>-3</span>
-                  <span>0</span>
+            <div class="visualizer-mode spectrum-wrap hidden" id="spectrumWrap" data-visualizer="spectrum">
+              <canvas id="spectrum" class="visualizer-canvas" aria-label="Live spectrum analyzer"></canvas>
+            </div>
+            <div class="visualizer-mode vu-wrap" data-visualizer="vu">
+              <div class="vu-meter">
+                <div class="vu-face">
+                  <div class="vu-scale">
+                    <span>-40</span>
+                    <span>-20</span>
+                    <span>-10</span>
+                    <span>-3</span>
+                    <span>0</span>
+                  </div>
+                  <div class="vu-arc"></div>
+                  <div id="needleLeft" class="vu-needle"></div>
+                  <div class="vu-pivot"></div>
                 </div>
-                <div class="vu-arc"></div>
-                <div id="needleLeft" class="vu-needle"></div>
-                <div class="vu-pivot"></div>
+                <div class="vu-label">
+                  <span>L</span>
+                  <strong id="leftDb">-</strong>
+                </div>
               </div>
-              <div class="vu-label">
-                <span>L</span>
-                <strong id="leftDb">-</strong>
-              </div>
-            </div>
 
-            <div class="vu-meter">
-              <div class="vu-face">
-                <div class="vu-scale">
-                  <span>-40</span>
-                  <span>-20</span>
-                  <span>-10</span>
-                  <span>-3</span>
-                  <span>0</span>
+              <div class="vu-meter">
+                <div class="vu-face">
+                  <div class="vu-scale">
+                    <span>-40</span>
+                    <span>-20</span>
+                    <span>-10</span>
+                    <span>-3</span>
+                    <span>0</span>
+                  </div>
+                  <div class="vu-arc"></div>
+                  <div id="needleRight" class="vu-needle"></div>
+                  <div class="vu-pivot"></div>
                 </div>
-                <div class="vu-arc"></div>
-                <div id="needleRight" class="vu-needle"></div>
-                <div class="vu-pivot"></div>
-              </div>
-              <div class="vu-label">
-                <span>R</span>
-                <strong id="rightDb">-</strong>
+                <div class="vu-label">
+                  <span>R</span>
+                  <strong id="rightDb">-</strong>
+                </div>
               </div>
             </div>
           </section>
@@ -121,6 +126,6 @@
         </aside>
       </section>
     </main>
-    <script src="/app.js?v=0.6.0"></script>
+    <script src="/app.js?v=0.6.7"></script>
   </body>
 </html>

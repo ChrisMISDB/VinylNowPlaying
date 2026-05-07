@@ -1,6 +1,6 @@
 # Vinyl Now Playing
 
-Current app version: `0.6.0`
+Current app version: `0.6.7`
 
 A local-first Now Playing dashboard for a vinyl/listening setup. It listens to a USB audio input, identifies the current track, shows album art, displays lyrics from LRCLIB, and renders live stereo-style VU meters plus a thin LED waveform. It is designed to run as a fullscreen kiosk on a Raspberry Pi, with Mac support for development and testing.
 
@@ -10,7 +10,7 @@ A local-first Now Playing dashboard for a vinyl/listening setup. It listens to a
 - Album art and track metadata from the recognition result
 - Manual album override with MusicBrainz track lookup and Cover Art Archive artwork
 - Lyrics lookup from LRCLIB, including synced lyrics when available
-- Phone-friendly control page for lyric offset, manual track override, display mode, and plain lyric scrolling
+- Phone-friendly control page for lyric offset, manual track override, and plain lyric scrolling
 - Live VU meters and waveform from the capture input
 - Automatic idle behavior: only scans when music is detected and clears Now Playing after silence
 - Raspberry Pi systemd services and Chromium kiosk setup
@@ -132,7 +132,7 @@ If your capture device is mono, uses 44100 Hz, or has a different ALSA name, upd
 
 ## Optional Spectrum Analyzer
 
-The control page can switch the TV display from VU meters to an FFT spectrum analyzer. Spectrum mode is optional and disabled by default. In VU mode, the ALSA meter helper does not compute FFT bands or import NumPy.
+The settings page can switch the TV display between VU meters, blue VU meters, thin bars, oscilloscope, and an FFT spectrum analyzer. Spectrum mode is optional and disabled by default. In the other modes, the ALSA meter helper does not compute FFT bands or import NumPy.
 
 To enable Spectrum mode on Linux/Raspberry Pi hardware, install the optional dependency:
 
@@ -140,7 +140,7 @@ To enable Spectrum mode on Linux/Raspberry Pi hardware, install the optional dep
 .venv/bin/python -m pip install -r requirements-spectrum.txt
 ```
 
-Then switch **Meter Mode** to **Spectrum** on the control page. This is better suited to faster hardware than a Raspberry Pi 3.
+Then switch **Visualizer** to **Spectrum** on the settings page. This is better suited to faster hardware than a Raspberry Pi 3.
 
 ## External Metadata Sources
 
@@ -161,15 +161,24 @@ The TV dashboard is intended to be passive. Use the control page from a phone or
 http://<pi-ip-address>:8765/control
 ```
 
-The control page can:
+The control page is for live listening actions:
 
 - trigger a scan
-- switch between VU meters and optional Spectrum mode
 - adjust lyric offset in 0.5 second steps
 - save the default lyric offset
-- save scan timing settings for experimentation
 - scroll plain lyrics
 - manually override artist/album/track when recognition is wrong or unavailable, including MusicBrainz album lookup for track lists and cover art
+
+Use the settings page for setup and tuning controls:
+
+```text
+http://<pi-ip-address>:8765/settings
+```
+
+The settings page can:
+
+- choose one TV visualizer: VU, Blue VU, Spectrum, Bars, or Scope
+- save scan timing and silence-gap settings for experimentation
 
 ## Manual Override Behavior
 

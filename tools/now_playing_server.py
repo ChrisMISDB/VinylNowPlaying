@@ -21,7 +21,7 @@ WEB_ROOT = ROOT / "web"
 STATE_PATH = ROOT / "state" / "now-playing.json"
 SETTINGS_PATH = ROOT / "state" / "settings.json"
 SYNCED_TIME_RE = re.compile(r"^\[(\d+):(\d+(?:\.\d+)?)\]")
-APP_VERSION = "0.6.0"
+APP_VERSION = "0.6.7"
 
 
 def load_settings():
@@ -489,8 +489,9 @@ class NowPlayingService:
         self.args.interval = int(self.settings.get("intervalSeconds", args.interval))
         self.args.primary_seconds = int(self.settings.get("primarySampleSeconds", args.primary_seconds))
         self.args.fallback_seconds = int(self.settings.get("fallbackSampleSeconds", args.fallback_seconds))
+        self.args.silence_hold_seconds = float(self.settings.get("silenceHoldSeconds", args.silence_hold_seconds))
         self.args.meter_display_mode = self.settings.get("meterDisplayMode", "vu")
-        if self.args.meter_display_mode not in ("vu", "spectrum"):
+        if self.args.meter_display_mode not in ("vu", "spectrum", "bars", "oscilloscope"):
             self.args.meter_display_mode = "vu"
         self.lock = threading.Lock()
         self.scan_requested = threading.Event()
@@ -511,6 +512,7 @@ class NowPlayingService:
                 "fallbackSampleSeconds": args.fallback_seconds,
                 "levelWindowSeconds": args.level_window,
                 "silenceThresholdDb": args.silence_threshold,
+                "silenceHoldSeconds": self.args.silence_hold_seconds,
                 "musicStartSeconds": args.music_start_seconds,
                 "manualClearSilenceSeconds": args.manual_clear_silence_seconds,
                 "nowPlayingClearSilenceSeconds": args.now_playing_clear_silence_seconds,
@@ -535,6 +537,7 @@ class NowPlayingService:
                 "intervalSeconds": self.state.config["intervalSeconds"],
                 "primarySampleSeconds": self.state.config["primarySampleSeconds"],
                 "fallbackSampleSeconds": self.state.config["fallbackSampleSeconds"],
+                "silenceHoldSeconds": self.state.config["silenceHoldSeconds"],
                 "meterDisplayMode": self.state.config["meterDisplayMode"],
             }
 
@@ -773,6 +776,7 @@ class NowPlayingService:
         interval_seconds=None,
         primary_sample_seconds=None,
         fallback_sample_seconds=None,
+        silence_hold_seconds=None,
         meter_display_mode=None,
     ):
         with self.lock:
@@ -800,7 +804,12 @@ class NowPlayingService:
                 self.args.fallback_seconds = self.args.primary_seconds
                 self.state.config["fallbackSampleSeconds"] = self.args.fallback_seconds
                 self.settings["fallbackSampleSeconds"] = self.args.fallback_seconds
-            if meter_display_mode in ("vu", "spectrum"):
+            if silence_hold_seconds is not None:
+                value = max(1.0, min(30.0, float(silence_hold_seconds)))
+                self.args.silence_hold_seconds = value
+                self.state.config["silenceHoldSeconds"] = value
+                self.settings["silenceHoldSeconds"] = value
+            if meter_display_mode in ("vu", "bluevu", "spectrum", "bars", "oscilloscope"):
                 previous_mode = self.args.meter_display_mode
                 self.args.meter_display_mode = meter_display_mode
                 self.state.config["meterDisplayMode"] = meter_display_mode
@@ -814,6 +823,7 @@ class NowPlayingService:
                 "intervalSeconds": self.state.config["intervalSeconds"],
                 "primarySampleSeconds": self.state.config["primarySampleSeconds"],
                 "fallbackSampleSeconds": self.state.config["fallbackSampleSeconds"],
+                "silenceHoldSeconds": self.state.config["silenceHoldSeconds"],
                 "meterDisplayMode": self.state.config["meterDisplayMode"],
             }
 
@@ -1043,11 +1053,13 @@ class Handler(SimpleHTTPRequestHandler):
             return str(WEB_ROOT / "index.html")
         if parsed.path == "/control":
             return str(WEB_ROOT / "control.html")
+        if parsed.path == "/settings":
+            return str(WEB_ROOT / "settings.html")
         return str(WEB_ROOT / parsed.path.lstrip("/"))
 
     def end_headers(self):
         parsed = urlparse(self.path)
-        if parsed.path.startswith("/api/") or parsed.path in ("/", "/control") or parsed.path.endswith((".js", ".css", ".html")):
+        if parsed.path.startswith("/api/") or parsed.path in ("/", "/control", "/settings") or parsed.path.endswith((".js", ".css", ".html")):
             self.send_header("Cache-Control", "no-store, max-age=0")
         super().end_headers()
 
@@ -1115,6 +1127,7 @@ class Handler(SimpleHTTPRequestHandler):
                 interval_seconds=payload.get("intervalSeconds"),
                 primary_sample_seconds=payload.get("primarySampleSeconds"),
                 fallback_sample_seconds=payload.get("fallbackSampleSeconds"),
+                silence_hold_seconds=payload.get("silenceHoldSeconds"),
                 meter_display_mode=payload.get("meterDisplayMode"),
             )
             self.send_json({"ok": True, **result})

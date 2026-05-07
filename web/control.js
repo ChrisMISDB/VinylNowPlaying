@@ -13,11 +13,6 @@ const lyricScrollEl = document.querySelector("#controlLyricScroll");
 const lyricButtons = document.querySelectorAll("[data-lyric-offset], [data-lyric-scroll], [data-lyric-reset]");
 const defaultButtons = document.querySelectorAll("[data-default-offset]");
 const saveCurrentDefaultEl = document.querySelector("#saveCurrentDefault");
-const scanIntervalEl = document.querySelector("#scanInterval");
-const primarySampleEl = document.querySelector("#primarySample");
-const fallbackSampleEl = document.querySelector("#fallbackSample");
-const saveScanSettingsEl = document.querySelector("#saveScanSettings");
-const meterModeButtons = document.querySelectorAll("[data-meter-mode]");
 const manualArtistEl = document.querySelector("#manualArtist");
 const manualAlbumEl = document.querySelector("#manualAlbum");
 const manualReleasedEl = document.querySelector("#manualReleased");
@@ -136,12 +131,6 @@ async function refreshControl() {
   lyricOffsetEl.textContent = `${Number(state.lyricOffsetSeconds || 0).toFixed(1)}s`;
   defaultOffsetEl.textContent = `${Number(state.config?.defaultLyricOffsetSeconds || 0).toFixed(1)}s`;
   lyricScrollEl.textContent = `${state.lyricScroll || 0}`;
-  if (scanIntervalEl) scanIntervalEl.value = state.config?.intervalSeconds || "";
-  if (primarySampleEl) primarySampleEl.value = state.config?.primarySampleSeconds || "";
-  if (fallbackSampleEl) fallbackSampleEl.value = state.config?.fallbackSampleSeconds || "";
-  meterModeButtons.forEach((button) => {
-    button.classList.toggle("active", button.dataset.meterMode === (state.config?.meterDisplayMode || "vu"));
-  });
   syncManualControls(state);
   return state;
 }
@@ -197,20 +186,6 @@ defaultButtons.forEach((button) => {
 saveCurrentDefaultEl.addEventListener("click", () => {
   saveSettings({
     defaultLyricOffsetSeconds: Number(latestState?.lyricOffsetSeconds || 0),
-  });
-});
-
-saveScanSettingsEl?.addEventListener("click", () => {
-  saveSettings({
-    intervalSeconds: Number(scanIntervalEl.value || 60),
-    primarySampleSeconds: Number(primarySampleEl.value || 15),
-    fallbackSampleSeconds: Number(fallbackSampleEl.value || 30),
-  });
-});
-
-meterModeButtons.forEach((button) => {
-  button.addEventListener("click", () => {
-    saveSettings({ meterDisplayMode: button.dataset.meterMode });
   });
 });
 

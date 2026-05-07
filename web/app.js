@@ -18,8 +18,11 @@ const els = {
   leftDb: document.querySelector("#leftDb"),
   rightDb: document.querySelector("#rightDb"),
   waveform: document.querySelector("#waveform"),
+  oscilloscope: document.querySelector("#oscilloscope"),
   spectrum: document.querySelector("#spectrum"),
   spectrumWrap: document.querySelector("#spectrumWrap"),
+  visualizerPanel: document.querySelector(".visualizer-panel"),
+  visualizerModes: document.querySelectorAll("[data-visualizer]"),
   lyricsMode: document.querySelector("#lyricsMode"),
   lyricsSource: document.querySelector("#lyricsSource"),
   lyricsText: document.querySelector("#lyricsText"),
@@ -274,6 +277,8 @@ function animateMeters() {
 
 function drawWaveform() {
   const canvas = els.waveform;
+  if (!canvas || canvas.closest("[data-visualizer]")?.classList.contains("hidden")) return;
+
   const rect = canvas.getBoundingClientRect();
   const scale = Math.min(window.devicePixelRatio || 1, 1.5);
   const width = Math.max(1, Math.floor(rect.width * scale));
@@ -318,6 +323,55 @@ function drawWaveform() {
     ctx.fillRect(ledX, mid + barHeight - capHeight, ledWidth, capHeight);
   });
 
+}
+
+function drawOscilloscope() {
+  const canvas = els.oscilloscope;
+  if (!canvas || canvas.closest("[data-visualizer]")?.classList.contains("hidden")) return;
+
+  const rect = canvas.getBoundingClientRect();
+  const scale = Math.min(window.devicePixelRatio || 1, 1.5);
+  const width = Math.max(1, Math.floor(rect.width * scale));
+  const height = Math.max(1, Math.floor(rect.height * scale));
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = "#161513";
+  ctx.fillRect(0, 0, width, height);
+
+  const mid = height / 2;
+  const points = waveformState.points;
+  const step = width / Math.max(1, points.length - 1);
+
+  ctx.strokeStyle = "rgba(231, 200, 111, 0.14)";
+  ctx.lineWidth = Math.max(1, scale);
+  ctx.beginPath();
+  ctx.moveTo(0, mid);
+  ctx.lineTo(width, mid);
+  ctx.stroke();
+
+  const gradient = ctx.createLinearGradient(0, 0, width, 0);
+  gradient.addColorStop(0, "rgba(127, 199, 182, 0.82)");
+  gradient.addColorStop(0.52, "rgba(231, 200, 111, 0.95)");
+  gradient.addColorStop(1, "rgba(223, 123, 104, 0.72)");
+  ctx.strokeStyle = gradient;
+  ctx.lineWidth = Math.max(2 * scale, height * 0.018);
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  points.forEach((value, index) => {
+    const phase = Math.sin(index * 0.7 + performance.now() / 150);
+    const shaped = Math.pow(clamp(value, 0, 1), 1.35);
+    const y = mid + phase * shaped * height * 0.38;
+    const x = index * step;
+    if (index === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
 }
 
 function drawSpectrum() {
@@ -370,6 +424,16 @@ function drawSpectrum() {
   });
 }
 
+function setVisualizerMode(mode) {
+  const selected = ["vu", "bluevu", "spectrum", "bars", "oscilloscope"].includes(mode) ? mode : "vu";
+  document.body.classList.toggle("theme-blue-vu", selected === "bluevu");
+  els.visualizerPanel?.setAttribute("data-mode", selected);
+  els.visualizerModes.forEach((element) => {
+    const visualizer = selected === "bluevu" ? "vu" : selected;
+    element.classList.toggle("hidden", element.dataset.visualizer !== visualizer);
+  });
+}
+
 function render(data) {
   const previousTrackId = latestState?.current?.id;
   latestState = data;
@@ -380,9 +444,7 @@ function render(data) {
   els.statusText.textContent = data.message || data.status || "Listening";
   if (els.versionText) els.versionText.textContent = `v${data.config?.appVersion || "-"}`;
   const meterDisplayMode = data.config?.meterDisplayMode || "vu";
-  els.spectrumWrap?.classList.toggle("hidden", meterDisplayMode !== "spectrum");
-  els.meterLeft?.classList.toggle("hidden", meterDisplayMode === "spectrum");
-  els.meterRight?.classList.toggle("hidden", meterDisplayMode === "spectrum");
+  setVisualizerMode(meterDisplayMode);
   els.statusDot.classList.toggle("error", data.status === "error");
 
   if (track) {
@@ -427,8 +489,10 @@ refresh();
 refreshLevel();
 animateMeters();
 drawWaveform();
+drawOscilloscope();
 setInterval(animateMeters, 100);
 setInterval(drawWaveform, 250);
+setInterval(drawOscilloscope, 100);
 setInterval(drawSpectrum, 100);
 setInterval(refresh, 5000);
 setInterval(refreshLevel, 250);
