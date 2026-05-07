@@ -128,6 +128,17 @@ body {
   box-shadow: 0 0 18px var(--danger);
 }
 
+.version-pill {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 8px;
+  background: rgb(244 240 232 / 8%);
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
 h1 {
   margin: 8px auto 6px;
   max-width: 92%;
@@ -212,11 +223,23 @@ button,
   background: var(--panel);
 }
 
-.waveform {
+.waveform,
+.spectrum {
   display: block;
   width: 100%;
   height: 100%;
   border-radius: 6px;
+}
+
+.spectrum-wrap {
+  grid-column: 1 / -1;
+  height: clamp(170px, 24vh, 260px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  background:
+    radial-gradient(circle at 50% 100%, rgb(127 199 182 / 12%) 0, transparent 64%),
+    var(--panel);
 }
 
 .vu-meter {
@@ -617,14 +640,16 @@ button,
   grid-template-columns: minmax(0, 1fr) minmax(220px, 360px);
 }
 
-.manual-fields {
+.manual-fields,
+.setting-fields {
   margin-top: 14px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
-.manual-fields label {
+.manual-fields label,
+.setting-fields label {
   display: grid;
   gap: 6px;
 }
@@ -635,7 +660,8 @@ button,
 
 .manual-fields input,
 .manual-fields textarea,
-.manual-fields select {
+.manual-fields select,
+.setting-fields input {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -650,6 +676,21 @@ button,
   min-height: 140px;
 }
 
+.control-message {
+  min-height: 1.35em;
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.control-message.loading {
+  color: var(--accent);
+}
+
+.control-message.error {
+  color: #df7b68;
+}
+
 .control-buttons {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -657,8 +698,36 @@ button,
   min-width: min(100%, 360px);
 }
 
+.segmented-control {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(96px, 1fr));
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.segmented-control button {
+  min-height: 38px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  justify-content: center;
+}
+
+.segmented-control button.active {
+  background: var(--accent);
+  color: #17130b;
+}
+
 .control-buttons button:last-child {
   grid-column: 1 / -1;
+}
+
+.control-shell .version-pill {
+  vertical-align: middle;
+  font-size: 0.9rem;
 }
 
 @media (max-width: 560px) {
@@ -684,7 +753,8 @@ button,
     grid-template-columns: 1fr;
   }
 
-  .manual-fields {
+  .manual-fields,
+  .setting-fields {
     grid-template-columns: 1fr;
   }
 

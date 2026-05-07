@@ -21,6 +21,7 @@ WEB_ROOT = ROOT / "web"
 STATE_PATH = ROOT / "state" / "now-playing.json"
 SETTINGS_PATH = ROOT / "state" / "settings.json"
 SYNCED_TIME_RE = re.compile(r"^\[(\d+):(\d+(?:\.\d+)?)\]")
+APP_VERSION = "0.6.0"
 
 
 def load_settings():
@@ -39,6 +40,13 @@ def save_settings(settings):
 
 def utc_now():
     return datetime.now(timezone.utc).isoformat()
+
+
+def log_event(event, **fields):
+    timestamp = datetime.now().strftime("%H:%M:%S")
+    details = " ".join(f"{key}={value}" for key, value in fields.items() if value is not None)
+    suffix = f" {details}" if details else ""
+    print(f"[{timestamp}] [{event}]{suffix}", flush=True)
 
 
 def resolve_audio_backend(args):
@@ -79,7 +87,7 @@ def capture_command(args, sample_path, seconds):
 
 def meter_command(args):
     if args.resolved_audio_backend == "alsa":
-        return [
+        command = [
             sys.executable,
             "tools/audio_meter_alsa.py",
             audio_device(args),
@@ -91,6 +99,9 @@ def meter_command(args):
             "--channels",
             str(args.alsa_channels),
         ]
+        if getattr(args, "meter_display_mode", "vu") == "spectrum":
+            command.append("--spectrum")
+        return command
     return [
         "swift",
         "-module-cache-path",
@@ -223,7 +234,7 @@ def lookup_lyrics(track):
         "https://lrclib.net/api/search?" + urlencode(params),
         headers={"User-Agent": "vinyl-now-playing-prototype/0.1 (local dashboard)"},
     )
-    with urlopen(request, timeout=12) as response:
+    with urlopen(request, timeout=15) as response:
         candidates = json.load(response)
 
     if not candidates:
@@ -247,7 +258,142 @@ def lookup_lyrics(track):
     }
 
 
-def manual_track_from_spec(spec, index, default_artist="", default_album="", default_released=""):
+def fetch_json(url, timeout=12):
+    request = Request(url, headers={"User-Agent": "VinylNowPlaying/0.5 (local dashboard; ChrisMISDB)"})
+    with urlopen(request, timeout=timeout) as response:
+        return json.load(response)
+
+
+def artist_credit_name(credits):
+    pieces = []
+    for credit in credits or []:
+        artist = credit.get("artist", {})
+        if artist.get("name"):
+            pieces.append(artist["name"] + credit.get("joinphrase", ""))
+    return "".join(pieces).strip()
+
+
+def release_year(release):
+    date = release.get("date") or ""
+    match = re.match(r"^(\d{4})", date)
+    return int(match.group(1)) if match else None
+
+
+def album_lookup_score(release, artist, album):
+    score = 0
+    if normalize_text(release.get("title")) == normalize_text(album):
+        score += 8
+    elif normalize_text(album) in normalize_text(release.get("title")):
+        score += 3
+    release_artist = artist_credit_name(release.get("artist-credit"))
+    if normalize_text(release_artist) == normalize_text(artist):
+        score += 5
+    elif normalize_text(artist) in normalize_text(release_artist):
+        score += 2
+    if release.get("status") == "Official":
+        score += 2
+    if release.get("primary-type") == "Album":
+        score += 2
+    year = release_year(release)
+    if year:
+        score += max(0, 2050 - year) / 10
+    return score
+
+
+def cover_art_url(release):
+    archive = release.get("cover-art-archive") or {}
+    if archive.get("front") and release.get("id"):
+        return f"https://coverartarchive.org/release/{release['id']}/front-500"
+    return ""
+
+
+def lookup_album_tracks(artist, album):
+    artist = (artist or "").strip()
+    album = (album or "").strip()
+    if not artist or not album:
+        raise ValueError("Artist and album are required")
+
+    query = f'artist:"{artist}" AND release:"{album}"'
+    search_url = "https://musicbrainz.org/ws/2/release?" + urlencode({"query": query, "fmt": "json", "limit": 10})
+    search = fetch_json(search_url)
+    releases = search.get("releases") or []
+    if not releases:
+        raise ValueError("No MusicBrainz release found")
+
+    best = max(releases, key=lambda release: album_lookup_score(release, artist, album))
+    release_id = best.get("id")
+    if not release_id:
+        raise ValueError("MusicBrainz release did not include an id")
+
+    detail_url = "https://musicbrainz.org/ws/2/release/{}?".format(release_id) + urlencode({
+        "inc": "recordings+artist-credits",
+        "fmt": "json",
+    })
+    detail = fetch_json(detail_url)
+    release_artist = artist_credit_name(detail.get("artist-credit")) or artist
+    release_title = detail.get("title") or best.get("title") or album
+    released = (detail.get("date") or best.get("date") or "")[:4]
+    cover = cover_art_url(detail) or cover_art_url(best)
+    tracks = []
+
+    for medium in detail.get("media") or []:
+        for item in medium.get("tracks") or []:
+            recording = item.get("recording") or {}
+            title = item.get("title") or recording.get("title") or ""
+            if not title:
+                continue
+            track_artist = artist_credit_name(recording.get("artist-credit")) or release_artist
+            tracks.append({
+                "title": title,
+                "artist": track_artist,
+                "album": release_title,
+                "released": released,
+                "cover": cover,
+                "musicbrainzReleaseId": release_id,
+                "musicbrainzRecordingId": recording.get("id", ""),
+            })
+
+    if not tracks:
+        raise ValueError("MusicBrainz release had no tracks")
+
+    return {
+        "artist": release_artist,
+        "album": release_title,
+        "released": released,
+        "cover": cover,
+        "source": "MusicBrainz",
+        "releaseId": release_id,
+        "tracks": tracks,
+    }
+
+
+def ensure_track_lyrics(track):
+    if not track or track.get("lyrics") or track.get("lyricsError"):
+        return track
+    if track.get("lyricsUnavailable") and track.get("lyricsUnavailable") != "LRCLIB timed out":
+        return track
+    track.pop("lyricsUnavailable", None)
+    try:
+        lyrics = lookup_lyrics(track)
+        track["lyrics"] = lyrics
+        if not lyrics:
+            track["lyricsUnavailable"] = "No LRCLIB match"
+    except TimeoutError:
+        track["lyrics"] = None
+        track["lyricsUnavailable"] = "LRCLIB timed out"
+    except Exception as exc:
+        message = str(exc) or exc.__class__.__name__
+        if "timed out" in message.casefold():
+            track["lyrics"] = None
+            track["lyricsUnavailable"] = "LRCLIB timed out"
+        else:
+            track["lyrics"] = None
+            track["lyricsError"] = "Lyrics lookup failed"
+            log_event("lyrics", result="error", error=message)
+    return track
+
+
+def manual_track_from_spec(spec, index, default_artist="", default_album="", default_released="", default_cover=""):
     if isinstance(spec, str):
         raw = spec.strip()
         if " - " in raw:
@@ -260,6 +406,7 @@ def manual_track_from_spec(spec, index, default_artist="", default_album="", def
     artist = (spec.get("artist") or default_artist or "").strip()
     album = (spec.get("album") or default_album or "").strip()
     released = (spec.get("released") or default_released or "").strip()
+    cover = (spec.get("cover") or default_cover or "").strip()
     if not title:
         return None
 
@@ -270,16 +417,13 @@ def manual_track_from_spec(spec, index, default_artist="", default_album="", def
         "album": album,
         "released": released,
         "url": "",
-        "cover": "",
+        "cover": cover,
         "recognizedAt": utc_now(),
         "recognizedOffset": 0,
-        "provider": "manual",
+        "provider": spec.get("provider") or "manual",
+        "musicbrainzReleaseId": spec.get("musicbrainzReleaseId", ""),
+        "musicbrainzRecordingId": spec.get("musicbrainzRecordingId", ""),
     }
-    try:
-        track["lyrics"] = lookup_lyrics(track)
-    except Exception as exc:
-        track["lyrics"] = None
-        track["lyricsError"] = str(exc)
     return track
 
 
@@ -342,6 +486,12 @@ class NowPlayingService:
             self.settings.get("defaultLyricOffsetSeconds", args.lyric_default_offset)
         )
         self.args = args
+        self.args.interval = int(self.settings.get("intervalSeconds", args.interval))
+        self.args.primary_seconds = int(self.settings.get("primarySampleSeconds", args.primary_seconds))
+        self.args.fallback_seconds = int(self.settings.get("fallbackSampleSeconds", args.fallback_seconds))
+        self.args.meter_display_mode = self.settings.get("meterDisplayMode", "vu")
+        if self.args.meter_display_mode not in ("vu", "spectrum"):
+            self.args.meter_display_mode = "vu"
         self.lock = threading.Lock()
         self.scan_requested = threading.Event()
         self.stop_requested = threading.Event()
@@ -354,6 +504,7 @@ class NowPlayingService:
         self.state = DashboardState(
             config={
                 "device": audio_device(args),
+                "appVersion": APP_VERSION,
                 "audioBackend": args.resolved_audio_backend,
                 "intervalSeconds": args.interval,
                 "primarySampleSeconds": args.primary_seconds,
@@ -364,6 +515,7 @@ class NowPlayingService:
                 "manualClearSilenceSeconds": args.manual_clear_silence_seconds,
                 "nowPlayingClearSilenceSeconds": args.now_playing_clear_silence_seconds,
                 "defaultLyricOffsetSeconds": lyric_default_offset,
+                "meterDisplayMode": self.args.meter_display_mode,
             }
         )
         self.state.lyricOffsetSeconds = lyric_default_offset
@@ -380,6 +532,10 @@ class NowPlayingService:
         with self.lock:
             return {
                 "defaultLyricOffsetSeconds": self.state.config["defaultLyricOffsetSeconds"],
+                "intervalSeconds": self.state.config["intervalSeconds"],
+                "primarySampleSeconds": self.state.config["primarySampleSeconds"],
+                "fallbackSampleSeconds": self.state.config["fallbackSampleSeconds"],
+                "meterDisplayMode": self.state.config["meterDisplayMode"],
             }
 
     def update(self, **changes):
@@ -411,12 +567,17 @@ class NowPlayingService:
                 "lyricScroll": self.state.lyricScroll,
             }
 
-    def set_manual_track_locked(self, index):
+    def set_manual_track_locked(self, index, prepared_track=None):
         if index < 0 or index >= len(self.state.manualQueue):
             return None
-        track = dict(self.state.manualQueue[index])
+        track = dict(prepared_track or self.state.manualQueue[index])
         track["recognizedAt"] = utc_now()
         track["recognizedOffset"] = 0
+        if not track.get("lyrics") and not track.get("lyricsError"):
+            if track.get("lyricsUnavailable") == "LRCLIB timed out":
+                track.pop("lyricsUnavailable", None)
+            if not track.get("lyricsUnavailable"):
+                track["lyricsPending"] = True
         self.state.previous = self.state.current
         self.state.current = track
         self.state.manualQueue[index] = track
@@ -432,11 +593,37 @@ class NowPlayingService:
         self.write_state_locked()
         return track
 
-    def clear_manual_locked(self, message="Manual override cleared"):
+    def fetch_manual_lyrics_async(self, index, track_id):
+        def worker():
+            with self.lock:
+                if index < 0 or index >= len(self.state.manualQueue):
+                    return
+                track = dict(self.state.manualQueue[index])
+            updated = ensure_track_lyrics(track)
+            updated.pop("lyricsPending", None)
+            with self.lock:
+                if index >= len(self.state.manualQueue):
+                    return
+                if self.state.manualQueue[index].get("id") != track_id:
+                    return
+                self.state.manualQueue[index] = updated
+                if self.state.current and self.state.current.get("id") == track_id:
+                    self.state.current = dict(updated)
+                self.write_state_locked()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def clear_manual_locked(self, message="Manual override cleared", clear_now_playing=False):
         self.state.manualQueue = []
         self.state.manualIndex = -1
         self.state.manualMode = False
         self.manual_started_at = None
+        if clear_now_playing:
+            self.state.current = None
+            self.state.previous = None
+            self.state.history = []
+            self.state.lyricOffsetSeconds = self.state.config["defaultLyricOffsetSeconds"]
+            self.state.lyricScroll = 0
         self.state.status = "idle"
         self.state.message = message
         self.write_state_locked()
@@ -490,20 +677,45 @@ class NowPlayingService:
 
         if action == "clear":
             with self.lock:
-                self.clear_manual_locked()
-                return {"manualQueue": [], "manualIndex": -1, "manualMode": False}
+                self.clear_manual_locked("Manual override cleared", clear_now_playing=True)
+                return self.state.as_dict()
+
+        if action == "lookup":
+            try:
+                album_result = lookup_album_tracks(payload.get("artist"), payload.get("album"))
+                specs = [dict(track, provider="manual-musicbrainz") for track in album_result["tracks"]]
+                payload = {
+                    "action": "set",
+                    "artist": album_result["artist"],
+                    "album": album_result["album"],
+                    "released": album_result["released"],
+                    "cover": album_result["cover"],
+                    "tracks": specs,
+                    "index": payload.get("index", 0),
+                }
+                log_event("manual", action="lookup", artist=album_result["artist"], album=album_result["album"], tracks=len(specs))
+            except Exception as exc:
+                with self.lock:
+                    self.state.status = "error"
+                    self.state.message = "Album lookup failed"
+                    self.state.error = str(exc)
+                    self.write_state_locked()
+                    return self.state.as_dict()
+            action = "set"
 
         if action == "set":
             specs = payload.get("tracks") or []
             default_artist = (payload.get("artist") or "").strip()
             default_album = (payload.get("album") or "").strip()
             default_released = (payload.get("released") or "").strip()
+            default_cover = (payload.get("cover") or "").strip()
             queue = [
                 track
                 for index, spec in enumerate(specs)
-                if (track := manual_track_from_spec(spec, index, default_artist, default_album, default_released))
+                if (track := manual_track_from_spec(spec, index, default_artist, default_album, default_released, default_cover))
             ]
-            selected_index = int(payload.get("index", 0) or 0)
+            selected_index = max(0, min(int(payload.get("index", 0) or 0), len(queue) - 1)) if queue else 0
+            selected_track_id = queue[selected_index].get("id") if queue else None
             with self.lock:
                 self.state.manualQueue = queue
                 if not queue:
@@ -514,8 +726,11 @@ class NowPlayingService:
                     self.state.message = "No manual tracks entered"
                     self.write_state_locked()
                     return self.state.as_dict()
-                self.set_manual_track_locked(max(0, min(selected_index, len(queue) - 1)))
-                return self.state.as_dict()
+                self.set_manual_track_locked(selected_index)
+                snapshot = self.state.as_dict()
+            if selected_track_id:
+                self.fetch_manual_lyrics_async(selected_index, selected_track_id)
+            return snapshot
 
         with self.lock:
             if not self.state.manualQueue:
@@ -527,14 +742,16 @@ class NowPlayingService:
             else:
                 index = int(payload.get("index", self.state.manualIndex) or 0)
                 index = max(0, min(index, len(self.state.manualQueue) - 1))
+            track_id = self.state.manualQueue[index].get("id")
+        with self.lock:
             self.set_manual_track_locked(index)
-            return self.state.as_dict()
+            snapshot = self.state.as_dict()
+        if track_id:
+            self.fetch_manual_lyrics_async(index, track_id)
+        return snapshot
 
     def advance_manual_if_needed(self):
         with self.lock:
-            if self.manual_silence_timed_out_locked():
-                self.clear_manual_locked("Manual override cleared after silence")
-                return
             if not self.state.manualMode or self.state.manualIndex >= len(self.state.manualQueue) - 1:
                 return
             track = self.state.current
@@ -542,19 +759,62 @@ class NowPlayingService:
             position = playback_position(track, self.state.lyricOffsetSeconds)
             if end is None or position is None or position < end + 4:
                 return
-            self.set_manual_track_locked(self.state.manualIndex + 1)
+            next_index = self.state.manualIndex + 1
+            track_id = self.state.manualQueue[next_index].get("id")
+        with self.lock:
+            if self.state.manualMode and next_index < len(self.state.manualQueue):
+                self.set_manual_track_locked(next_index)
+        if track_id:
+            self.fetch_manual_lyrics_async(next_index, track_id)
 
-    def update_settings(self, default_lyric_offset=None):
+    def update_settings(
+        self,
+        default_lyric_offset=None,
+        interval_seconds=None,
+        primary_sample_seconds=None,
+        fallback_sample_seconds=None,
+        meter_display_mode=None,
+    ):
         with self.lock:
             if default_lyric_offset is not None:
                 value = max(-30.0, min(60.0, float(default_lyric_offset)))
                 self.state.config["defaultLyricOffsetSeconds"] = value
                 self.state.lyricOffsetSeconds = value
                 self.settings["defaultLyricOffsetSeconds"] = value
+            if interval_seconds is not None:
+                value = max(10, min(300, int(interval_seconds)))
+                self.args.interval = value
+                self.state.config["intervalSeconds"] = value
+                self.settings["intervalSeconds"] = value
+            if primary_sample_seconds is not None:
+                value = max(5, min(30, int(primary_sample_seconds)))
+                self.args.primary_seconds = value
+                self.state.config["primarySampleSeconds"] = value
+                self.settings["primarySampleSeconds"] = value
+            if fallback_sample_seconds is not None:
+                value = max(5, min(60, int(fallback_sample_seconds)))
+                self.args.fallback_seconds = value
+                self.state.config["fallbackSampleSeconds"] = value
+                self.settings["fallbackSampleSeconds"] = value
+            if self.args.fallback_seconds < self.args.primary_seconds:
+                self.args.fallback_seconds = self.args.primary_seconds
+                self.state.config["fallbackSampleSeconds"] = self.args.fallback_seconds
+                self.settings["fallbackSampleSeconds"] = self.args.fallback_seconds
+            if meter_display_mode in ("vu", "spectrum"):
+                previous_mode = self.args.meter_display_mode
+                self.args.meter_display_mode = meter_display_mode
+                self.state.config["meterDisplayMode"] = meter_display_mode
+                self.settings["meterDisplayMode"] = meter_display_mode
+                if previous_mode != meter_display_mode and self.level_process and self.level_process.poll() is None:
+                    self.level_process.terminate()
             save_settings(self.settings)
             self.write_state_locked()
             return {
                 "defaultLyricOffsetSeconds": self.state.config["defaultLyricOffsetSeconds"],
+                "intervalSeconds": self.state.config["intervalSeconds"],
+                "primarySampleSeconds": self.state.config["primarySampleSeconds"],
+                "fallbackSampleSeconds": self.state.config["fallbackSampleSeconds"],
+                "meterDisplayMode": self.state.config["meterDisplayMode"],
             }
 
     def is_music_active(self):
@@ -577,31 +837,35 @@ class NowPlayingService:
                     self.music_active_since = now
             elif self.last_loud_at is None or now - self.last_loud_at > self.args.silence_hold_seconds:
                 self.music_active_since = None
-                if self.manual_silence_timed_out_locked(now):
-                    self.clear_manual_locked("Manual override cleared after silence")
-                self.clear_now_playing_after_silence_if_needed_locked(now)
+                if not self.state.manualMode:
+                    self.clear_now_playing_after_silence_if_needed_locked(now)
 
     def capture(self, seconds):
         sample_path = ROOT / "captures" / f"dashboard-{int(time.time())}-{seconds}s.wav"
         command = capture_command(self.args, sample_path, seconds)
+        log_event("capture", action="start", seconds=seconds, path=str(sample_path.relative_to(ROOT)))
         with self.audio_lock:
             result = run_command(command, timeout=seconds + 20)
         if result.returncode != 0:
+            log_event("capture", action="failed", code=result.returncode)
             raise RuntimeError(result.stderr.strip() or result.stdout.strip())
-        return sample_path, parse_level(result.stdout + result.stderr)
+        levels = parse_level(result.stdout + result.stderr)
+        log_event("capture", action="done", seconds=seconds, rms=levels.get("rmsDb"), peak=levels.get("peakDb"))
+        return sample_path, levels
 
     def identify(self, sample_path):
         command = [sys.executable, "tools/identify_shazam.py", str(sample_path), "--json"]
+        log_event("shazam", action="start", sample=str(sample_path.relative_to(ROOT)))
         result = run_command(command, timeout=45, low_priority=True)
         if result.returncode != 0:
+            log_event("shazam", action="failed", code=result.returncode)
             raise RuntimeError(result.stderr.strip() or result.stdout.strip())
         track = track_from_shazam(json.loads(result.stdout))
         if track:
-            try:
-                track["lyrics"] = lookup_lyrics(track)
-            except Exception as exc:
-                track["lyrics"] = None
-                track["lyricsError"] = str(exc)
+            log_event("shazam", action="matched", artist=track.get("artist"), title=track.get("title"))
+            track = ensure_track_lyrics(track)
+        else:
+            log_event("shazam", action="no_match")
         return track
 
     def scan_once(self, manual=False):
@@ -611,7 +875,7 @@ class NowPlayingService:
         try:
             with self.lock:
                 manual_mode = self.state.manualMode
-            if not manual and manual_mode:
+            if manual_mode:
                 self.advance_manual_if_needed()
                 self.update(status="manual", message="Manual override active", nextScanAt=None, error=None)
                 return
@@ -626,9 +890,10 @@ class NowPlayingService:
                 return
 
             started_at = utc_now()
+            log_event("scan", action="start", manual=manual, primary_seconds=self.args.primary_seconds)
             self.update(
                 status="listening",
-                message="Capturing a 15 second sample",
+                message=f"Capturing a {self.args.primary_seconds} second sample",
                 error=None,
                 nextScanAt=None,
             )
@@ -641,7 +906,7 @@ class NowPlayingService:
             if not track and self.args.fallback_seconds > self.args.primary_seconds:
                 self.update(
                     status="listening",
-                    message="No match yet, trying a 30 second fallback",
+                    message=f"No match yet, trying a {self.args.fallback_seconds} second fallback",
                 )
                 sample_path, levels = self.capture(self.args.fallback_seconds)
                 self.update(status="identifying", message="Identifying the fallback sample")
@@ -670,18 +935,30 @@ class NowPlayingService:
                         self.state.lyricScroll = 0
                     self.state.status = "matched"
                     self.state.message = "Updated now playing" if changed else "Same track still playing"
+                    log_event("scan", action="done", result="matched", changed=changed, sample_seconds=used_seconds)
                 else:
                     self.state.status = "no_match"
                     self.state.message = "No match from the latest sample"
+                    log_event("scan", action="done", result="no_match", sample_seconds=used_seconds)
                 self.state.error = None
                 self.write_state_locked()
         except Exception as exc:
             self.update(status="error", message="Recognition failed", error=str(exc))
+            log_event("scan", action="error", error=str(exc))
         finally:
             self.scanning.release()
 
     def loop(self):
         while not self.stop_requested.is_set():
+            with self.lock:
+                manual_mode = self.state.manualMode
+            if manual_mode:
+                self.advance_manual_if_needed()
+                self.update(status="manual", message="Manual override active", nextScanAt=None, error=None)
+                self.scan_requested.clear()
+                self.stop_requested.wait(1)
+                continue
+
             if not self.is_music_active():
                 with self.lock:
                     manual_mode = self.state.manualMode
@@ -690,7 +967,8 @@ class NowPlayingService:
                 while not self.stop_requested.is_set() and not self.is_music_active():
                     self.advance_manual_if_needed()
                     with self.lock:
-                        self.clear_now_playing_after_silence_if_needed_locked()
+                        if not self.state.manualMode:
+                            self.clear_now_playing_after_silence_if_needed_locked()
                     if self.scan_requested.wait(timeout=1):
                         self.scan_requested.clear()
                         self.scan_once(manual=True)
@@ -712,7 +990,8 @@ class NowPlayingService:
                         self.update(nextScanAt=datetime.fromtimestamp(next_scan, timezone.utc).isoformat())
                     self.advance_manual_if_needed()
                     with self.lock:
-                        self.clear_now_playing_after_silence_if_needed_locked()
+                        if not self.state.manualMode:
+                            self.clear_now_playing_after_silence_if_needed_locked()
                     if not self.is_music_active():
                         with self.lock:
                             manual_mode = self.state.manualMode
@@ -766,12 +1045,17 @@ class Handler(SimpleHTTPRequestHandler):
             return str(WEB_ROOT / "control.html")
         return str(WEB_ROOT / parsed.path.lstrip("/"))
 
+    def end_headers(self):
+        parsed = urlparse(self.path)
+        if parsed.path.startswith("/api/") or parsed.path in ("/", "/control") or parsed.path.endswith((".js", ".css", ".html")):
+            self.send_header("Cache-Control", "no-store, max-age=0")
+        super().end_headers()
+
     def send_json(self, payload, status=200):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
@@ -827,13 +1111,19 @@ class Handler(SimpleHTTPRequestHandler):
             except json.JSONDecodeError:
                 payload = {}
             result = self.service.update_settings(
-                default_lyric_offset=payload.get("defaultLyricOffsetSeconds")
+                default_lyric_offset=payload.get("defaultLyricOffsetSeconds"),
+                interval_seconds=payload.get("intervalSeconds"),
+                primary_sample_seconds=payload.get("primarySampleSeconds"),
+                fallback_sample_seconds=payload.get("fallbackSampleSeconds"),
+                meter_display_mode=payload.get("meterDisplayMode"),
             )
             self.send_json({"ok": True, **result})
             return
         self.send_json({"error": "not found"}, status=404)
 
     def log_message(self, format, *args):
+        if self.path.startswith("/api/level"):
+            return
         print(f"[http] {self.address_string()} {format % args}")
 
 

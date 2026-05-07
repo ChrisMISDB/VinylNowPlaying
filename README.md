@@ -1,5 +1,7 @@
 # Vinyl Now Playing
 
+Current app version: `0.6.0`
+
 A local-first Now Playing dashboard for a vinyl/listening setup. It listens to a USB audio input, identifies the current track, shows album art, displays lyrics from LRCLIB, and renders live stereo-style VU meters plus a thin LED waveform. It is designed to run as a fullscreen kiosk on a Raspberry Pi, with Mac support for development and testing.
 
 ## Features
@@ -126,6 +128,18 @@ aplay captures/pi-test.wav
 
 If your capture device is mono, uses 44100 Hz, or has a different ALSA name, update the `--alsa-device`, `--alsa-rate`, and `--alsa-channels` flags in your manual command or in `deploy/vinyl-now-playing.service`.
 
+## Optional Spectrum Analyzer
+
+The control page can switch the TV display from VU meters to an FFT spectrum analyzer. Spectrum mode is optional and disabled by default. In VU mode, the ALSA meter helper does not compute FFT bands or import NumPy.
+
+To enable Spectrum mode on Linux/Raspberry Pi hardware, install the optional dependency:
+
+```sh
+.venv/bin/python -m pip install -r requirements-spectrum.txt
+```
+
+Then switch **Meter Mode** to **Spectrum** on the control page. This is better suited to faster hardware than a Raspberry Pi 3.
+
 ## Controls
 
 The TV dashboard is intended to be passive. Use the control page from a phone or another browser:
@@ -137,10 +151,12 @@ http://<pi-ip-address>:8765/control
 The control page can:
 
 - trigger a scan
+- switch between VU meters and optional Spectrum mode
 - adjust lyric offset in 0.5 second steps
 - save the default lyric offset
+- save scan timing settings for experimentation
 - scroll plain lyrics
-- manually override artist/album/track when recognition is wrong or unavailable
+- manually override artist/album/track when recognition is wrong or unavailable, including MusicBrainz album lookup for track lists and cover art
 
 ## Recognition and Lyrics
 

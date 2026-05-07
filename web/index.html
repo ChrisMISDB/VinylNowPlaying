@@ -3,8 +3,16 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#14100d">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Vinyl Now Playing">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>Vinyl Now Playing</title>
-    <link rel="stylesheet" href="/app.css">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/icon.svg">
+    <link rel="stylesheet" href="/app.css?v=0.6.0">
   </head>
   <body>
     <main class="shell">
@@ -14,6 +22,7 @@
             <div class="topline">
               <span id="statusDot" class="status-dot"></span>
               <span id="statusText">Starting</span>
+              <span id="versionText" class="version-pill">v-</span>
             </div>
             <h1 id="title">Listening...</h1>
             <p id="artist">Waiting for the first recognition pass.</p>
@@ -29,6 +38,9 @@
           <section class="vu-panel" aria-label="Audio levels">
             <div class="waveform-wrap">
               <canvas id="waveform" class="waveform" aria-label="Live waveform"></canvas>
+            </div>
+            <div class="spectrum-wrap hidden" id="spectrumWrap">
+              <canvas id="spectrum" class="spectrum" aria-label="Live spectrum analyzer"></canvas>
             </div>
             <div class="vu-meter">
               <div class="vu-face">
@@ -109,6 +121,6 @@
         </aside>
       </section>
     </main>
-    <script src="/app.js"></script>
+    <script src="/app.js?v=0.6.0"></script>
   </body>
 </html>
